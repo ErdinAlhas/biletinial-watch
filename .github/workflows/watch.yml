@@ -3,15 +3,21 @@ name: Bilet kontrol
 on:
   schedule:
     - cron: "*/5 * * * *"   # 5 dakikada bir (GitHub yoğunken gecikebilir)
+    - cron: "17 6 1,15 * *" # ayda iki kez: 60 gün sayacını sıfırla (aşağıdaki adım)
   workflow_dispatch:
     inputs:
       test_message:
         description: "Telegram'a test mesajı gönder"
         type: boolean
         default: false
+      keepalive:
+        description: "60 gün sayacını şimdi sıfırla"
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # state dalına state.json kaydetmek için
+  actions: write    # çalışma geçmişini okumak ve 60 gün sayacını sıfırlamak için
 
 concurrency:
   group: bilet-kontrol
@@ -39,6 +45,7 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TEST_MESSAGE: ${{ inputs.test_message }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 watch.py
 
       - name: Durumu kaydet (state dalı)
@@ -60,3 +67,11 @@ jobs:
             git commit -q -m "Durum güncellemesi"
             git push -q origin state
           fi
+
+      # Herkese açık depolarda 60 gün etkinlik olmazsa GitHub zamanlamayı kapatır.
+      # İş akışını API ile "yeniden etkinleştirmek" bu sayacı sıfırlar.
+      - name: 60 gün sayacını sıfırla
+        if: github.event.schedule == '17 6 1,15 * *' || inputs.keepalive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/watch.yml/enable" && echo "Zamanlama sayacı sıfırlandı"

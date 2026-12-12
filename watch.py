@@ -13,8 +13,9 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # İzlenen oyunlar. cities: sayfadaki data-city-url değeri -> bildirimde görünen ad
@@ -41,6 +42,8 @@ SHOWS = [
 # Telegram mesajında toplanır. Mac o saatte uykudaysa uyandıktan sonraki ilk kontrolde gelir.
 # Bu mesajı tamamen kapatmak için listeyi boşaltın: NO_TICKET_TIMES = []
 NO_TICKET_TIMES = ["00:05", "12:05"]
+# GitHub Actions'ta iki kontrol arasında bundan uzun süre geçmişse Telegram'a uyarı gönderir
+DELAY_WARN_MINUTES = 20
 STATE = Path(__file__).with_name("state.json")
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
@@ -173,6 +176,62 @@ def check_show(show, state, known, notified, seen, no_ticket):
     return True
 
 
+def gh_run_starts(since=None):
+    """GitHub Actions'ta bu iş akışının önceki çalışmalarının başlama zamanları (UTC, yeniden eskiye).
+
+    since verilmezse yalnızca en son birkaç çalışma döner. GitHub dışında None döner.
+    """
+    repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
+    if not (os.environ.get("GITHUB_ACTIONS") and repo and token):
+        return None
+    current = os.environ.get("GITHUB_RUN_ID")
+    starts = []
+    for page in range(1, 6):
+        q = {"per_page": 100 if since else 5, "page": page}
+        if since:
+            q["created"] = ">=" + since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/actions/workflows/watch.yml/runs?"
+            + urllib.parse.urlencode(q),
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            runs = json.loads(r.read())["workflow_runs"]
+        starts += [datetime.strptime(x["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                   for x in runs if str(x["id"]) != current]
+        if not since or len(runs) < 100:
+            break
+    return sorted(starts, reverse=True)
+
+
+def check_delay():
+    """Önceki kontrolden bu yana çok uzun süre geçtiyse (GitHub gecikmesi) Telegram'a uyarır."""
+    try:
+        prev = gh_run_starts()
+        if not prev:
+            return
+        gap = (datetime.now(timezone.utc) - prev[0]).total_seconds() / 60
+        if gap > DELAY_WARN_MINUTES:
+            push_telegram("⚠️ Kontrol gecikti", f"Son kontrolden bu yana {gap:.0f} dakika geçti.")
+            log(f"UYARI: kontrol gecikti ({gap:.0f} dk), Telegram'a bildirildi")
+    except Exception as e:
+        log(f"HATA: gecikme kontrolü yapılamadı: {type(e).__name__}")
+
+
+def health_summary(since):
+    """since'ten bu yana kaç kontrol yapıldığını ve en uzun arayı anlatan satır (GitHub dışında boş)."""
+    try:
+        starts = gh_run_starts(since)
+        if starts is None:
+            return ""
+        times = sorted(starts + [datetime.now(timezone.utc)])
+        gaps = [(b - a).total_seconds() / 60 for a, b in zip(times, times[1:])]
+        longest = f", en uzun ara {max(gaps):.0f} dk" if gaps else ""
+        return f"Son 12 saatte {len(times)} kontrol yapıldı{longest}."
+    except Exception as e:
+        log(f"HATA: durum özeti alınamadı: {type(e).__name__}")
+        return ""
+
+
 def main():
     if os.environ.get("TEST_MESSAGE") == "true":
         where = "GitHub Actions" if os.environ.get("GITHUB_ACTIONS") else "bu bilgisayar"
@@ -180,6 +239,7 @@ def main():
         log("TEST: Telegram test mesajı gönderildi")
 
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    check_delay()
     known = set(state.get("known_ids", []))
     notified = set(state.get("notified_ids", []))
 
@@ -203,7 +263,9 @@ def main():
             state["no_ticket_slot"] = slot  # ilk kurulumda hemen göndermesin, sıradaki saati beklesin
         elif state["no_ticket_slot"] != slot:
             if no_ticket:
-                push_telegram("Henüz Bilet Yok", "\n".join(no_ticket))
+                since = datetime.strptime(state["no_ticket_slot"], "%Y-%m-%d %H:%M").astimezone()
+                summary = health_summary(since)
+                push_telegram("Henüz Bilet Yok", "\n".join(no_ticket) + (f"\n\n{summary}" if summary else ""))
                 log(f"BİLDİRİM: 'Henüz Bilet Yok' Telegram'a gönderildi ({len(no_ticket)} satır)")
             state["no_ticket_slot"] = slot
 

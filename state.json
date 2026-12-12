@@ -1,0 +1,34 @@
+{
+  "warned_empty": [
+    "sevgili-arsiz-olum-dirmit-moda-"
+  ],
+  "known_ids": [
+    "18794892",
+    "18794895",
+    "18794896",
+    "18879205",
+    "18879206",
+    "18910568",
+    "18918061",
+    "18918218",
+    "18970578",
+    "18970580",
+    "18995410",
+    "19001632",
+    "19005953",
+    "19028061"
+  ],
+  "notified_ids": [
+    "19028061"
+  ],
+  "cities_seen": [
+    "birbirimizi-hic-goremeyecekmisiz:ankara",
+    "birbirimizi-hic-goremeyecekmisiz:istanbul-anadolu",
+    "sevgili-arsiz-olum-dirmit-moda:adana",
+    "sevgili-arsiz-olum-dirmit-moda:denizli",
+    "sevgili-arsiz-olum-dirmit-moda:istanbul-anadolu",
+    "sevgili-arsiz-olum-dirmit-moda:istanbul-avrupa",
+    "sevgili-arsiz-olum-dirmit-moda:samsun"
+  ],
+  "no_ticket_slot": "2026-12-13 00:05"
+}

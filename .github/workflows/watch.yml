@@ -1,0 +1,62 @@
+name: Bilet kontrol
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # 5 dakikada bir (GitHub yoğunken gecikebilir)
+  workflow_dispatch:
+    inputs:
+      test_message:
+        description: "Telegram'a test mesajı gönder"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # state dalına state.json kaydetmek için
+
+concurrency:
+  group: bilet-kontrol
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: Europe/Istanbul
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Önceki durumu yükle (state dalı)
+        run: |
+          if git fetch --depth=1 origin state:state 2>/dev/null; then
+            git show state:state.json > state.json
+          else
+            echo "state dalı yok, sıfırdan başlanıyor"
+          fi
+
+      - name: Kontrol et
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEST_MESSAGE: ${{ inputs.test_message }}
+        run: python3 watch.py
+
+      - name: Durumu kaydet (state dalı)
+        if: always() && hashFiles('state.json') != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse --verify -q state >/dev/null; then
+            git worktree add ../st state
+          else
+            git worktree add --orphan -b state ../st
+          fi
+          cp state.json ../st/state.json
+          cd ../st
+          git add state.json
+          if git diff --cached --quiet; then
+            echo "Durum değişmedi"
+          else
+            git commit -q -m "Durum güncellemesi"
+            git push -q origin state
+          fi

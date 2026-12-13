@@ -2,7 +2,8 @@ name: Bilet kontrol
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # 5 dakikada bir (GitHub yoğunken gecikebilir)
+    # 5 dakikalık kontroller cron-job.org'dan workflow_dispatch ile tetikleniyor
+    # (GitHub'ın kendi zamanlayıcısı saatlerce çalışmadığı için kaldırıldı)
     - cron: "17 6 1,15 * *" # ayda iki kez: 60 gün sayacını sıfırla (aşağıdaki adım)
   workflow_dispatch:
     inputs:

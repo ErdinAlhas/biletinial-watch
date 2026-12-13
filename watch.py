@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -26,7 +27,7 @@ SHOWS = [
         "url": "https://biletinial.com/tr-tr/tiyatro/birbirimizi-hic-goremeyecekmisiz",
         "cities": {
             "istanbul-anadolu": "İstanbul Anadolu",
-            "ankara": "Ankara",  # test amaçlı eklendi
+        #    "ankara": "Ankara",  # test amaçlı eklendi
         },
     },
     {
@@ -44,6 +45,8 @@ SHOWS = [
 NO_TICKET_TIMES = ["00:05", "12:05"]
 # GitHub Actions'ta iki kontrol arasında bundan uzun süre geçmişse Telegram'a uyarı gönderir
 DELAY_WARN_MINUTES = 20
+# Üst üste bu kadar kontrolde biletinial sayfası alınamazsa Telegram'a uyarı gönderir
+FAIL_ALERT_RUNS = 3
 STATE = Path(__file__).with_name("state.json")
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
@@ -102,10 +105,18 @@ def notify(title, text, open_url=None):
         subprocess.run(["open", open_url])
 
 
-def fetch(url):
+def fetch(url, attempts=3):
+    """Sayfayı indirir; geçici bağlantı hatalarında birkaç kez yeniden dener."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "tr-TR,tr"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode("utf-8", "replace")
+    for i in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.read().decode("utf-8", "replace")
+        except Exception as e:
+            if i == attempts:
+                raise
+            log(f"UYARI: sayfa alınamadı ({e}), {i + 1}. deneme yapılacak")
+            time.sleep(5 * i)
 
 
 def no_ticket_slot(now):
@@ -257,7 +268,18 @@ def main():
     no_ticket = []
     ok = [check_show(show, state, known, notified, seen, no_ticket) for show in SHOWS]
 
-    if NO_TICKET_TIMES:
+    # Erişim hatası: üst üste FAIL_ALERT_RUNS kontrolde sayfa alınamazsa bir kez Telegram'a uyar
+    if all(ok):
+        state["fail_streak"] = 0
+    else:
+        state["fail_streak"] = state.get("fail_streak", 0) + 1
+        if state["fail_streak"] == FAIL_ALERT_RUNS:
+            push_telegram("⚠️ Biletinial'e erişilemiyor",
+                          f"Son {FAIL_ALERT_RUNS} kontrolde sayfa alınamadı. Erişim düzelene kadar bilet kontrolü yapılamıyor.")
+            log("UYARI: üst üste erişim hatası, Telegram'a bildirildi")
+
+    # Kontrol eksik kaldıysa "Henüz Bilet Yok" saatini harcama; sonraki başarılı kontrolde gönderilsin
+    if NO_TICKET_TIMES and all(ok):
         slot = no_ticket_slot(datetime.now())
         if "no_ticket_slot" not in state:
             state["no_ticket_slot"] = slot  # ilk kurulumda hemen göndermesin, sıradaki saati beklesin
@@ -273,7 +295,7 @@ def main():
     state["notified_ids"] = sorted(notified)
     state["cities_seen"] = sorted(seen)
     STATE.write_text(json.dumps(state, indent=2))
-    return 0 if all(ok) else 1
+    return 0  # erişim hataları Telegram'la bildiriliyor; GitHub'ın "failed" e-postalarına gerek yok
 
 
 if __name__ == "__main__":

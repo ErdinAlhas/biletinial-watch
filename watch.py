@@ -29,15 +29,7 @@ SHOWS = [
             "istanbul-anadolu": "İstanbul Anadolu",
         #    "ankara": "Ankara",  # test amaçlı eklendi
         },
-    },
-    {
-        "name": "Sevgili Arsız Ölüm (Dirmit)",
-        "url": "https://biletinial.com/tr-tr/tiyatro/sevgili-arsiz-olum-dirmit-moda",
-        "cities": {
-            "istanbul-avrupa": "İstanbul Avrupa",
-            "istanbul-anadolu": "İstanbul Anadolu",
-        },
-    },
+    }
 ]
 # Satışta seans olmayan şehirler, günde yalnızca bu saatlerde tek bir "Henüz Bilet Yok"
 # Telegram mesajında toplanır. Mac o saatte uykudaysa uyandıktan sonraki ilk kontrolde gelir.
